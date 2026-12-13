@@ -1,0 +1,1484 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Taken & Punten</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Inter -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <!-- Phosphor Icons voor strakke moderne iconen -->
+    <script src="https://unpkg.com/@phosphor-icons/web"></script>
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #F4F8F7;
+            color: #1E293B;
+            -webkit-tap-highlight-color: transparent;
+            overscroll-behavior-y: none;
+        }
+        /* Verberg scrollbars waar niet nodig */
+        .no-scrollbar::-webkit-scrollbar {
+            display: none;
+        }
+        .no-scrollbar {
+            -ms-overflow-style: none;
+            scrollbar-width: none;
+        }
+        /* Smooth animaties */
+        .fade-in {
+            animation: fadeIn 0.2s ease-out forwards;
+        }
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(6px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        .safe-bottom {
+            padding-bottom: env(safe-area-inset-bottom, 16px);
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col max-w-md mx-auto bg-[#F4F8F7] shadow-xl relative">
+
+    <!-- Bovenste Header -->
+    <header class="bg-white/90 backdrop-blur-md sticky top-0 z-30 border-b border-teal-100/80 px-5 py-4 flex items-center justify-between">
+        <div class="flex items-center gap-2.5">
+            <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-emerald-400 to-teal-600 flex items-center justify-center text-white shadow-sm">
+                <i class="ph-bold ph-check-circle text-xl"></i>
+            </div>
+            <div>
+                <h1 class="font-bold text-slate-800 text-base leading-tight">Taken & Punten</h1>
+                <div class="flex items-center gap-1.5 text-xs text-slate-500">
+                    <span id="syncIndicator" class="w-2 h-2 rounded-full bg-amber-400 inline-block"></span>
+                    <span id="syncText">Verbinden...</span>
+                </div>
+            </div>
+        </div>
+
+        <!-- Gezinscode knop om 2 telefoons te koppelen -->
+        <button onclick="openFamilyModal()" class="flex items-center gap-1.5 bg-teal-50 hover:bg-teal-100 active:scale-95 transition text-teal-800 px-3 py-1.5 rounded-xl border border-teal-200/70 text-xs font-semibold">
+            <i class="ph-bold ph-link"></i>
+            <span>Code: <strong id="headerFamilyCode" class="tracking-wider">----</strong></span>
+        </button>
+    </header>
+
+    <!-- Meldingsbalk (Toast / Banner i.p.v. alert()) -->
+    <div id="toastContainer" class="fixed top-16 left-1/2 -translate-x-1/2 z-50 w-[92%] max-w-sm pointer-events-none flex flex-col gap-2"></div>
+
+    <!-- Hoofdinhoud Container -->
+    <main class="flex-1 px-4 pt-4 pb-28 overflow-y-auto no-scrollbar">
+
+        <!-- ========================================== -->
+        <!-- TAB 1: TIENER WEERGAVE (TAKEN & LIVE FOTO) -->
+        <!-- ========================================== -->
+        <section id="view-teen" class="space-y-5 fade-in">
+            
+            <!-- Saldo & Euro Kaart -->
+            <div class="bg-gradient-to-br from-teal-600 via-emerald-600 to-teal-700 rounded-3xl p-5 text-white shadow-lg shadow-teal-600/20 relative overflow-hidden">
+                <div class="absolute -right-6 -top-6 w-32 h-32 bg-white/10 rounded-full blur-xl"></div>
+                <div class="flex justify-between items-start relative z-10">
+                    <div>
+                        <p class="text-teal-100 text-xs font-medium uppercase tracking-wider">Deze week verdiend</p>
+                        <div class="flex items-baseline gap-2 mt-1">
+                            <span id="teenTotalEuro" class="text-4xl font-extrabold tracking-tight">€ 0,00</span>
+                            <span class="text-teal-100 text-sm font-medium">(<span id="teenTotalPoints">0</span> ptn)</span>
+                        </div>
+                    </div>
+                    <div class="bg-white/20 backdrop-blur-sm px-3 py-1.5 rounded-xl text-right">
+                        <span class="block text-[10px] uppercase tracking-wider text-teal-100">Koers</span>
+                        <span class="text-xs font-bold">100 ptn = € 4,00</span>
+                    </div>
+                </div>
+
+                <!-- Weekbonus Voortgangsbalk -->
+                <div class="mt-5 pt-4 border-t border-white/15 relative z-10">
+                    <div class="flex justify-between items-center text-xs mb-1.5">
+                        <span class="font-medium text-teal-50 flex items-center gap-1">
+                            <i class="ph-fill ph-sparkle text-amber-300"></i>
+                            Weekbonus (+100 ptn / +€ 4,00)
+                        </span>
+                        <span id="bonusProgressLabel" class="font-bold text-white">0%</span>
+                    </div>
+                    <div class="w-full bg-black/20 rounded-full h-2.5 overflow-hidden">
+                        <div id="bonusProgressBar" class="bg-gradient-to-r from-amber-300 to-yellow-200 h-2.5 rounded-full transition-all duration-500" style="width: 0%"></div>
+                    </div>
+                    <p id="bonusHintText" class="text-[11px] text-teal-100 mt-1.5">
+                        Behaal alle dagelijkse taken op alle 7 dagen + 2x kamer opruimen voor de bonus!
+                    </p>
+                </div>
+            </div>
+
+            <!-- Dag-selector / Vandaag status -->
+            <div class="bg-white rounded-2xl p-3.5 shadow-sm border border-slate-100">
+                <div class="flex items-center justify-between mb-2.5 px-1">
+                    <span class="text-xs font-bold text-slate-500 uppercase tracking-wider">Deze Week (Ma - Zo)</span>
+                    <span id="currentDateLabel" class="text-xs font-semibold text-teal-600"></span>
+                </div>
+                <div id="weekDaysStrip" class="grid grid-cols-7 gap-1.5 text-center">
+                    <!-- Wordt gevuld via JS -->
+                </div>
+            </div>
+
+            <!-- Takenlijst -->
+            <div>
+                <div class="flex items-center justify-between mb-3 px-1">
+                    <h2 class="text-base font-bold text-slate-800">Taken voor vandaag</h2>
+                    <span class="text-xs text-slate-500 bg-slate-200/60 px-2.5 py-1 rounded-lg font-medium">
+                        <i class="ph-bold ph-camera inline mr-1"></i>Foto verplicht
+                    </span>
+                </div>
+                <div id="teenTaskList" class="space-y-3">
+                    <!-- Taken worden dynamisch geladen -->
+                </div>
+            </div>
+
+            <!-- Recente inzendingen van deze week -->
+            <div class="pt-2">
+                <h2 class="text-base font-bold text-slate-800 mb-3 px-1">Mijn inzendingen deze week</h2>
+                <div id="teenSubmissionsList" class="space-y-2.5">
+                    <!-- Inzendingen worden dynamisch geladen -->
+                </div>
+            </div>
+        </section>
+
+        <!-- ========================================== -->
+        <!-- TAB 2: WEEKSTAND & HISTORIE                -->
+        <!-- ========================================== -->
+        <section id="view-week" class="space-y-5 hidden fade-in">
+            <div class="bg-white rounded-3xl p-5 shadow-sm border border-slate-100">
+                <h2 class="text-lg font-bold text-slate-800 mb-1">Weekoverzicht & Uitbetaling</h2>
+                <p class="text-xs text-slate-500 mb-4">Overzicht van alle goedgekeurde taken in de huidige week.</p>
+
+                <div class="space-y-3 bg-slate-50 p-4 rounded-2xl border border-slate-100">
+                    <div class="flex justify-between text-sm">
+                        <span class="text-slate-600">Goedgekeurde taken:</span>
+                        <span id="summaryBasePoints" class="font-bold text-slate-800">0 ptn</span>
+                    </div>
+                    <div class="flex justify-between text-sm">
+                        <span class="text-slate-600 flex items-center gap-1">
+                            Hele week compleet bonus:
+                            <span id="summaryBonusBadge" class="text-[10px] px-2 py-0.5 rounded-full bg-slate-200 text-slate-600 font-semibold">Nog niet behaald</span>
+                        </span>
+                        <span id="summaryBonusPoints" class="font-bold text-emerald-600">+0 ptn</span>
+                    </div>
+                    <div class="border-t border-slate-200 pt-3 flex justify-between items-baseline">
+                        <span class="font-bold text-slate-800">Totaal deze week:</span>
+                        <div class="text-right">
+                            <span id="summaryTotalPoints" class="text-lg font-extrabold text-teal-700">0 ptn</span>
+                            <span id="summaryTotalEuro" class="block text-sm font-bold text-emerald-600">€ 0,00</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Uitleg weekbonus voorwaarden -->
+                <div class="mt-4 bg-sky-50/80 border border-sky-100 rounded-2xl p-3.5 text-xs text-sky-900 space-y-1">
+                    <div class="font-bold flex items-center gap-1.5 text-sky-800">
+                        <i class="ph-fill ph-info text-base"></i> Hoe werkt de +100 punten weekbonus?
+                    </div>
+                    <p id="bonusRequirementText" class="text-sky-700 leading-relaxed">
+                        Als alle dagelijkse taken elke dag van de week zijn goedgekeurd én de kamer 2x is opgeruimd, wordt automatisch +100 punten (€ 4,00) bij het weektotaal opgeteld.
+                    </p>
+                </div>
+            </div>
+
+            <!-- Uitbetaalde weken historie -->
+            <div>
+                <h3 class="text-base font-bold text-slate-800 mb-3 px-1">Uitbetaalde weken (Historie)</h3>
+                <div id="historyList" class="space-y-2.5">
+                    <!-- Historie items -->
+                </div>
+            </div>
+        </section>
+
+        <!-- ========================================== -->
+        <!-- TAB 3: OUDER MODUS (PINCODE BEVEILIGD)     -->
+        <!-- ========================================== -->
+        <section id="view-parent" class="space-y-5 hidden fade-in">
+            
+            <!-- Pincode Lock Screen -->
+            <div id="parentLockScreen" class="bg-white rounded-3xl p-6 shadow-sm border border-slate-100 text-center max-w-sm mx-auto mt-4">
+                <div class="w-14 h-14 bg-teal-50 text-teal-600 rounded-2xl flex items-center justify-center mx-auto mb-3">
+                    <i class="ph-bold ph-lock-key text-3xl"></i>
+                </div>
+                <h2 class="text-lg font-bold text-slate-800">Ouder-modus</h2>
+                <p class="text-xs text-slate-500 mt-1 mb-5">Voer de 4-cijferige pincode in om foto's te controleren en de week af te sluiten.</p>
+
+                <!-- PIN stippen -->
+                <div class="flex justify-center gap-3 mb-5" id="pinDots">
+                    <div class="w-3.5 h-3.5 rounded-full border-2 border-slate-300 transition-all"></div>
+                    <div class="w-3.5 h-3.5 rounded-full border-2 border-slate-300 transition-all"></div>
+                    <div class="w-3.5 h-3.5 rounded-full border-2 border-slate-300 transition-all"></div>
+                    <div class="w-3.5 h-3.5 rounded-full border-2 border-slate-300 transition-all"></div>
+                </div>
+
+                <!-- Keypad -->
+                <div class="grid grid-cols-3 gap-2.5 max-w-[240px] mx-auto">
+                    <button onclick="enterPinDigit('1')" class="h-12 rounded-2xl bg-slate-50 hover:bg-slate-100 active:bg-teal-50 font-bold text-lg text-slate-800 transition">1</button>
+                    <button onclick="enterPinDigit('2')" class="h-12 rounded-2xl bg-slate-50 hover:bg-slate-100 active:bg-teal-50 font-bold text-lg text-slate-800 transition">2</button>
+                    <button onclick="enterPinDigit('3')" class="h-12 rounded-2xl bg-slate-50 hover:bg-slate-100 active:bg-teal-50 font-bold text-lg text-slate-800 transition">3</button>
+                    <button onclick="enterPinDigit('4')" class="h-12 rounded-2xl bg-slate-50 hover:bg-slate-100 active:bg-teal-50 font-bold text-lg text-slate-800 transition">4</button>
+                    <button onclick="enterPinDigit('5')" class="h-12 rounded-2xl bg-slate-50 hover:bg-slate-100 active:bg-teal-50 font-bold text-lg text-slate-800 transition">5</button>
+                    <button onclick="enterPinDigit('6')" class="h-12 rounded-2xl bg-slate-50 hover:bg-slate-100 active:bg-teal-50 font-bold text-lg text-slate-800 transition">6</button>
+                    <button onclick="enterPinDigit('7')" class="h-12 rounded-2xl bg-slate-50 hover:bg-slate-100 active:bg-teal-50 font-bold text-lg text-slate-800 transition">7</button>
+                    <button onclick="enterPinDigit('8')" class="h-12 rounded-2xl bg-slate-50 hover:bg-slate-100 active:bg-teal-50 font-bold text-lg text-slate-800 transition">8</button>
+                    <button onclick="enterPinDigit('9')" class="h-12 rounded-2xl bg-slate-50 hover:bg-slate-100 active:bg-teal-50 font-bold text-lg text-slate-800 transition">9</button>
+                    <button onclick="clearPin()" class="h-12 rounded-2xl bg-slate-50 hover:bg-slate-100 text-xs font-semibold text-slate-500 transition">Wis</button>
+                    <button onclick="enterPinDigit('0')" class="h-12 rounded-2xl bg-slate-50 hover:bg-slate-100 active:bg-teal-50 font-bold text-lg text-slate-800 transition">0</button>
+                    <button onclick="backspacePin()" class="h-12 rounded-2xl bg-slate-50 hover:bg-slate-100 text-slate-600 flex items-center justify-center transition"><i class="ph-bold ph-backspace text-lg"></i></button>
+                </div>
+                <p class="text-[11px] text-slate-400 mt-4">Standaard pincode is 1234</p>
+            </div>
+
+            <!-- Ontgrendelde Ouder Dashboard -->
+            <div id="parentDashboard" class="hidden space-y-5">
+                
+                <!-- Ouder Actie Header -->
+                <div class="flex items-center justify-between bg-white p-4 rounded-2xl border border-slate-100 shadow-sm">
+                    <div>
+                        <span class="text-xs font-semibold text-teal-600 uppercase tracking-wider">Ouder Beheer</span>
+                        <h2 class="text-base font-bold text-slate-800">Controle & Weekafsluiting</h2>
+                    </div>
+                    <button onclick="lockParentMode()" class="text-xs bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold px-3 py-2 rounded-xl flex items-center gap-1.5 transition">
+                        <i class="ph-bold ph-lock"></i> Vergrendel
+                    </button>
+                </div>
+
+                <!-- Te beoordelen foto's -->
+                <div>
+                    <div class="flex items-center justify-between mb-3 px-1">
+                        <h3 class="text-base font-bold text-slate-800 flex items-center gap-2">
+                            Te controleren foto's
+                            <span id="pendingCountBadge" class="bg-amber-500 text-white text-xs font-bold px-2 py-0.5 rounded-full">0</span>
+                        </h3>
+                    </div>
+                    <div id="parentPendingList" class="space-y-4">
+                        <!-- Pending inzendingen met foto -->
+                    </div>
+                </div>
+
+                <!-- Weekafsluiting & Uitbetalen Kaart -->
+                <div class="bg-white rounded-3xl p-5 shadow-sm border border-teal-100">
+                    <h3 class="text-base font-bold text-slate-800 mb-1">Week afsluiten & uitbetalen</h3>
+                    <p class="text-xs text-slate-500 mb-4">Controleer eerst alle openstaande foto's voordat je de week afsluit.</p>
+
+                    <div class="bg-teal-50/70 rounded-2xl p-4 border border-teal-100 mb-4 space-y-2">
+                        <div class="flex justify-between text-xs text-slate-600">
+                            <span>Punten uit taken:</span>
+                            <span id="parentBasePoints" class="font-bold text-slate-800">0 ptn</span>
+                        </div>
+                        <div class="flex justify-between text-xs text-slate-600">
+                            <span>Weekbonus (hele week compleet):</span>
+                            <span id="parentBonusPoints" class="font-bold text-emerald-600">+0 ptn</span>
+                        </div>
+                        <div class="border-t border-teal-200/70 pt-2 flex justify-between items-center">
+                            <span class="text-sm font-bold text-slate-800">Uit te betalen bedrag:</span>
+                            <span id="parentTotalEuro" class="text-xl font-extrabold text-teal-700">€ 0,00</span>
+                        </div>
+                    </div>
+
+                    <button onclick="openCloseWeekModal()" class="w-full py-3.5 px-4 bg-gradient-to-r from-teal-600 to-emerald-600 hover:from-teal-700 hover:to-emerald-700 active:scale-[0.99] text-white font-bold rounded-2xl shadow-md shadow-teal-600/20 transition flex items-center justify-center gap-2 text-sm">
+                        <i class="ph-bold ph-currency-eur text-lg"></i>
+                        Week afsluiten & uitbetalen
+                    </button>
+                </div>
+
+                <!-- Taken beheren (Aanpassen / Toevoegen) -->
+                <div class="bg-white rounded-3xl p-5 shadow-sm border border-slate-100">
+                    <div class="flex items-center justify-between mb-3">
+                        <h3 class="text-base font-bold text-slate-800">Takenlijst aanpassen</h3>
+                        <button onclick="openTaskModal()" class="text-xs bg-teal-50 hover:bg-teal-100 text-teal-700 font-bold px-3 py-1.5 rounded-xl flex items-center gap-1 transition">
+                            <i class="ph-bold ph-plus"></i> Nieuwe taak
+                        </button>
+                    </div>
+                    <div id="parentTaskManageList" class="space-y-2">
+                        <!-- Lijst met taken om te bewerken/verwijderen -->
+                    </div>
+                </div>
+
+                <!-- Instellingen (Pincode wijzigen & Koers) -->
+                <div class="bg-white rounded-3xl p-5 shadow-sm border border-slate-100 space-y-4">
+                    <h3 class="text-base font-bold text-slate-800">Instellingen</h3>
+                    
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-600 mb-1">Nieuwe Ouder-pincode (4 cijfers)</label>
+                        <div class="flex gap-2">
+                            <input type="password" inputmode="numeric" maxlength="4" id="newPinInput" placeholder="Bijv. 5678" class="flex-1 bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm font-semibold focus:outline-none focus:border-teal-500">
+                            <button onclick="saveNewPin()" class="bg-slate-800 hover:bg-slate-900 text-white text-xs font-bold px-4 py-2.5 rounded-xl transition">Opslaan</button>
+                        </div>
+                    </div>
+
+                    <div class="pt-2 border-t border-slate-100">
+                        <button onclick="openFamilyModal()" class="w-full py-2.5 px-4 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-xl transition flex items-center justify-center gap-2">
+                            <i class="ph-bold ph-device-mobile"></i> Gezinscode & Telefoon koppeling beheren
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Reeds beoordeelde inzendingen deze week (Ouder inzage) -->
+                <div>
+                    <h3 class="text-sm font-bold text-slate-500 uppercase tracking-wider mb-2.5 px-1">Al beoordeeld deze week</h3>
+                    <div id="parentReviewedList" class="space-y-2">
+                        <!-- Reeds beoordeelde items -->
+                    </div>
+                </div>
+            </div>
+        </section>
+
+    </main>
+
+    <!-- Verborgen Camera Input (opent direct de achtercamera) -->
+    <input type="file" id="cameraInput" accept="image/*" capture="environment" class="hidden" onchange="handlePhotoCaptured(event)">
+
+    <!-- Onderste Navigatiebalk -->
+    <nav class="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-md bg-white/95 backdrop-blur-md border-t border-slate-200/80 px-6 py-2.5 safe-bottom z-30 flex justify-around items-center">
+        <button onclick="switchTab('teen')" id="nav-teen" class="flex flex-col items-center gap-1 py-1 px-4 rounded-2xl text-teal-600 font-bold transition">
+            <i class="ph-fill ph-check-square-offset text-2xl"></i>
+            <span class="text-[11px]">Taken</span>
+        </button>
+        <button onclick="switchTab('week')" id="nav-week" class="flex flex-col items-center gap-1 py-1 px-4 rounded-2xl text-slate-400 hover:text-slate-600 font-medium transition">
+            <i class="ph-bold ph-chart-bar text-2xl"></i>
+            <span class="text-[11px]">Weekstand</span>
+        </button>
+        <button onclick="switchTab('parent')" id="nav-parent" class="relative flex flex-col items-center gap-1 py-1 px-4 rounded-2xl text-slate-400 hover:text-slate-600 font-medium transition">
+            <i class="ph-bold ph-shield-check text-2xl"></i>
+            <span class="text-[11px]">Ouder</span>
+            <span id="navPendingDot" class="hidden absolute top-1 right-3 w-2.5 h-2.5 bg-amber-500 rounded-full ring-2 ring-white"></span>
+        </button>
+    </nav>
+
+    <!-- ========================================== -->
+    <!-- MODALS (Zonder browser alert/confirm)      -->
+    <!-- ========================================== -->
+
+    <!-- Modal 1: Foto Preview & Verzenden (Na maken van camera-foto) -->
+    <div id="photoPreviewModal" class="fixed inset-0 bg-slate-900/75 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4">
+        <div class="bg-white rounded-3xl max-w-sm w-full overflow-hidden shadow-2xl fade-in">
+            <div class="p-4 border-b border-slate-100 flex justify-between items-center">
+                <div>
+                    <span class="text-[11px] font-bold text-teal-600 uppercase">Bewijsfoto met Timestamp</span>
+                    <h3 id="previewTaskTitle" class="font-bold text-slate-800 text-sm">Taaknaam</h3>
+                </div>
+                <button onclick="closePhotoPreviewModal()" class="w-8 h-8 rounded-full bg-slate-100 flex items-center justify-center text-slate-500">
+                    <i class="ph-bold ph-x"></i>
+                </button>
+            </div>
+            <div class="bg-slate-900 flex items-center justify-center max-h-[55vh] overflow-hidden">
+                <img id="previewCanvasImage" src="" alt="Bewijsfoto" class="w-full h-auto object-contain">
+            </div>
+            <div class="p-4 space-y-3">
+                <p class="text-xs text-slate-500 text-center">
+                    Datum, tijd en taaknaam zijn onuitwisbaar op de foto geplaatst.
+                </p>
+                <div class="flex gap-2.5">
+                    <button onclick="retakePhoto()" class="flex-1 py-3 px-4 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs transition flex items-center justify-center gap-1.5">
+                        <i class="ph-bold ph-camera-rotate text-base"></i> Opnieuw
+                    </button>
+                    <button id="submitPhotoBtn" onclick="submitStampedPhoto()" class="flex-[2] py-3 px-4 rounded-2xl bg-teal-600 hover:bg-teal-700 text-white font-bold text-xs shadow-md shadow-teal-600/20 transition flex items-center justify-center gap-1.5">
+                        <i class="ph-bold ph-paper-plane-right text-base"></i> Insturen (<span id="previewTaskPoints">0</span> ptn)
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal 2: Foto Vergroot Bekijken & Beoordelen (Ouder) -->
+    <div id="inspectPhotoModal" class="fixed inset-0 bg-slate-900/80 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4">
+        <div class="bg-white rounded-3xl max-w-sm w-full overflow-hidden shadow-2xl fade-in">
+            <div class="p-4 border-b border-slate-100 flex justify-between items-center">
+                <div>
+                    <h3 id="inspectTaskTitle" class="font-bold text-slate-800 text-sm">Taaknaam</h3>
+                    <span id="inspectMeta" class="text-xs text-slate-500">Datum & tijd</span>
+                </div>
+                <button onclick="closeInspectModal()" class="w-8 h-8 rounded-full bg-slate-100 flex items-center justify-center text-slate-500">
+                    <i class="ph-bold ph-x"></i>
+                </button>
+            </div>
+            <div class="bg-slate-900 max-h-[52vh] overflow-hidden flex items-center justify-center">
+                <img id="inspectImage" src="" alt="Ingezonden foto" class="w-full h-auto object-contain">
+            </div>
+            <div id="inspectActionsContainer" class="p-4 space-y-3">
+                <input type="text" id="rejectReasonInput" placeholder="Optionele reden bij afkeuren (bijv. 'Nog bekers op tafel')" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs focus:outline-none focus:border-teal-500">
+                <div class="flex gap-2.5">
+                    <button onclick="decideSubmission('rejected')" class="flex-1 py-3 px-3 rounded-2xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-bold text-xs transition flex items-center justify-center gap-1.5">
+                        <i class="ph-bold ph-x-circle text-base"></i> Afkeuren
+                    </button>
+                    <button onclick="decideSubmission('approved')" class="flex-[1.5] py-3 px-3 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-md shadow-emerald-600/20 transition flex items-center justify-center gap-1.5">
+                        <i class="ph-bold ph-check-circle text-base"></i> Goedkeuren (+<span id="inspectPoints">0</span>)
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal 3: Gezinscode Koppelen (Twee Telefoons) -->
+    <div id="familyModal" class="fixed inset-0 bg-slate-900/70 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4">
+        <div class="bg-white rounded-3xl max-w-sm w-full p-5 shadow-2xl fade-in space-y-4">
+            <div class="flex justify-between items-center">
+                <h3 class="font-bold text-slate-800 text-base">Twee telefoons koppelen</h3>
+                <button onclick="closeFamilyModal()" class="w-8 h-8 rounded-full bg-slate-100 flex items-center justify-center text-slate-500">
+                    <i class="ph-bold ph-x"></i>
+                </button>
+            </div>
+            <p class="text-xs text-slate-600 leading-relaxed">
+                Gebruik dezelfde <strong>4-letterige gezinscode</strong> op zowel de telefoon van de tiener als de telefoon van de ouder. Alle taken en foto's worden dan live gesynchroniseerd.
+            </p>
+            <div class="bg-teal-50 border border-teal-100 rounded-2xl p-3.5 text-center">
+                <span class="text-[11px] uppercase tracking-wider text-teal-700 font-semibold block">Jouw huidige gezinscode</span>
+                <div class="flex items-center justify-center gap-2 mt-1">
+                    <span id="modalCurrentCode" class="text-2xl font-extrabold tracking-widest text-teal-900">----</span>
+                    <button onclick="copyFamilyCode()" class="p-1.5 bg-white rounded-lg text-teal-700 border border-teal-200 hover:bg-teal-100 transition" title="Kopieer code">
+                        <i class="ph-bold ph-copy"></i>
+                    </button>
+                </div>
+            </div>
+            <div class="border-t border-slate-100 pt-3">
+                <label class="block text-xs font-semibold text-slate-700 mb-1.5">Koppel aan een bestaande code:</label>
+                <div class="flex gap-2">
+                    <input type="text" id="joinCodeInput" maxlength="4" placeholder="ABCD" class="flex-1 uppercase tracking-widest font-bold text-center bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:border-teal-500">
+                    <button onclick="joinFamilyCode()" class="bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold px-4 py-2.5 rounded-xl transition">Koppelen</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal 4: Taak Toevoegen / Bewerken (Ouder) -->
+    <div id="taskModal" class="fixed inset-0 bg-slate-900/70 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4">
+        <div class="bg-white rounded-3xl max-w-sm w-full p-5 shadow-2xl fade-in space-y-4">
+            <div class="flex justify-between items-center">
+                <h3 id="taskModalTitle" class="font-bold text-slate-800 text-base">Taak toevoegen</h3>
+                <button onclick="closeTaskModal()" class="w-8 h-8 rounded-full bg-slate-100 flex items-center justify-center text-slate-500">
+                    <i class="ph-bold ph-x"></i>
+                </button>
+            </div>
+            <div class="space-y-3">
+                <div>
+                    <label class="block text-xs font-semibold text-slate-600 mb-1">Naam van de taak</label>
+                    <input type="text" id="taskNameInput" placeholder="Bijv. Vaatwasser uitruimen" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm focus:outline-none focus:border-teal-500">
+                </div>
+                <div class="grid grid-cols-2 gap-2.5">
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-600 mb-1">Punten per keer</label>
+                        <input type="number" id="taskPointsInput" min="5" step="5" value="10" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm focus:outline-none focus:border-teal-500">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-600 mb-1">Frequentie</label>
+                        <select id="taskFreqInput" onchange="toggleMaxPerWeekField()" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:border-teal-500">
+                            <option value="daily">Dagelijks (1x/dag)</option>
+                            <option value="weekly">Wekelijks (max X/week)</option>
+                            <option value="anytime">Per beurt (vrij)</option>
+                        </select>
+                    </div>
+                </div>
+                <div id="maxPerWeekContainer" class="hidden">
+                    <label class="block text-xs font-semibold text-slate-600 mb-1">Aantal keer per week (voor bonus)</label>
+                    <input type="number" id="taskMaxWeekInput" min="1" max="7" value="2" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm focus:outline-none focus:border-teal-500">
+                </div>
+                <div>
+                    <label class="block text-xs font-semibold text-slate-600 mb-1">Korte omschrijving / eis</label>
+                    <input type="text" id="taskDescInput" placeholder="Bijv. Aanrecht leeg en afgenomen" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm focus:outline-none focus:border-teal-500">
+                </div>
+            </div>
+            <div class="flex gap-2 pt-2">
+                <button onclick="closeTaskModal()" class="flex-1 py-2.5 rounded-xl bg-slate-100 text-slate-600 font-bold text-xs">Annuleren</button>
+                <button onclick="saveTaskForm()" class="flex-1 py-2.5 rounded-xl bg-teal-600 text-white font-bold text-xs">Opslaan</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal 5: Bevestiging Week Afsluiten -->
+    <div id="closeWeekModal" class="fixed inset-0 bg-slate-900/70 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4">
+        <div class="bg-white rounded-3xl max-w-sm w-full p-5 shadow-2xl fade-in space-y-4">
+            <div class="w-12 h-12 rounded-2xl bg-emerald-50 text-emerald-600 flex items-center justify-center">
+                <i class="ph-bold ph-currency-eur text-2xl"></i>
+            </div>
+            <div>
+                <h3 class="font-bold text-slate-800 text-base">Week afsluiten & uitbetalen?</h3>
+                <p class="text-xs text-slate-600 mt-1 leading-relaxed">
+                    Het eindbedrag van <strong id="confirmCloseEuro" class="text-emerald-700">€ 0,00</strong> (<span id="confirmClosePoints">0</span> punten) wordt opgeslagen in de historie en de teller voor de nieuwe week start weer op 0.
+                </p>
+            </div>
+            <div class="flex gap-2.5 pt-1">
+                <button onclick="closeCloseWeekModal()" class="flex-1 py-3 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs transition">Annuleren</button>
+                <button onclick="confirmCloseWeek()" class="flex-1 py-3 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-md shadow-emerald-600/20 transition">Ja, afsluiten</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Firebase & Applicatie Logica -->
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, doc, setDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        // =========================================================================
+        // 1. CONFIGURATIE & STANDAARD DATA
+        // =========================================================================
+        const POINTS_PER_EURO_100 = 4.00; // € 4,00 per 100 punten (€ 0,04 per punt)
+        const WEEKLY_BONUS_POINTS = 100;  // +100 punten bij hele week compleet
+
+        const DEFAULT_TASKS = [
+            { id: 't1', title: 'Gebruikte borden & bekers opruimen', points: 10, frequency: 'daily', maxPerWeek: 7, desc: 'Alles uit de kamer naar de keuken / vaatwasser' },
+            { id: 't2', title: 'Aanrecht schoon achterlaten', points: 15, frequency: 'daily', maxPerWeek: 7, desc: 'Geen rommel, kruimels weggeveegd' },
+            { id: 't3', title: 'Was in de wasmand', points: 10, frequency: 'daily', maxPerWeek: 7, desc: 'Geen vieze kleren op de grond of stoel' },
+            { id: 't4', title: 'Douche schoon achterlaten', points: 15, frequency: 'anytime', maxPerWeek: 7, desc: 'Trekker erdoor en doucheputje vrij van haren' },
+            { id: 't5', title: 'Kamer opruimen / vloer vrij', points: 40, frequency: 'weekly', maxPerWeek: 2, desc: 'Geen rotzooi over de vloer (max 2x per week)' }
+        ];
+
+        // Applicatie State
+        let appState = {
+            pin: '1234',
+            tasks: JSON.parse(JSON.stringify(DEFAULT_TASKS)),
+            submissions: [], // { id, taskId, taskTitle, points, timestamp, dateKey, dayIndex, status: 'pending'|'approved'|'rejected', feedback, photoDataUrl }
+            history: []      // { id, closedDate, basePoints, bonusPoints, totalPoints, euroAmount }
+        };
+
+        // UI State
+        let activeTab = 'teen';
+        let isParentUnlocked = false;
+        let currentPinInput = '';
+        let activeCameraTaskId = null;
+        let pendingStampedPhotoDataUrl = null;
+        let inspectingSubmissionId = null;
+        let editingTaskId = null;
+
+        // Firebase & Sync State
+        let db = null;
+        let auth = null;
+        let currentUser = null;
+        let unsubscribeFamily = null;
+        let isCloudConnected = false;
+
+        // Hulpfuncties voor datum & week (Maandag = 0, Zondag = 6)
+        function getTodayInfo() {
+            const now = new Date();
+            const year = now.getFullYear();
+            const month = String(now.getMonth() + 1).padStart(2, '0');
+            const day = String(now.getDate()).padStart(2, '0');
+            const dateKey = `${year}-${month}-${day}`;
+            // JS getDay(): 0 = Zo, 1 = Ma ... 6 = Za -> omzetten naar Ma = 0 ... Zo = 6
+            const jsDay = now.getDay();
+            const dayIndex = jsDay === 0 ? 6 : jsDay - 1;
+            const dayNames = ['Maandag', 'Dinsdag', 'Woensdag', 'Donderdag', 'Vrijdag', 'Zaterdag', 'Zondag'];
+            return {
+                now,
+                dateKey,
+                dayIndex,
+                dayName: dayNames[dayIndex],
+                formattedDate: `${day}-${month}-${year}`
+            };
+        }
+
+        // Genereer of haal 4-letterige gezinscode op (via URL hash of in-memory)
+        function getInitialFamilyCode() {
+            const hash = window.location.hash.replace('#', '').trim().toUpperCase();
+            if (/^[A-Z0-9]{4}$/.test(hash)) {
+                return hash;
+            }
+            const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+            let code = '';
+            for (let i = 0; i < 4; i++) {
+                code += chars.charAt(Math.floor(Math.random() * chars.length));
+            }
+            window.location.hash = code;
+            return code;
+        }
+
+        let familyCode = getInitialFamilyCode();
+
+        // =========================================================================
+        // 2. FIREBASE INITIALISATIE & REALTIME SYNCHRONISATIE
+        // =========================================================================
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'taken-en-punten-app';
+
+        async function initFirebaseSync() {
+            updateFamilyCodeUI();
+            try {
+                if (typeof __firebase_config === 'undefined') {
+                    setSyncStatus(false, 'Lokale modus');
+                    renderAll();
+                    return;
+                }
+
+                const firebaseConfig = JSON.parse(__firebase_config);
+                const app = initializeApp(firebaseConfig);
+                auth = getAuth(app);
+                db = getFirestore(app);
+
+                // RULE 3: Eerst authenticeren en awaiten voordat we Firestore aanroepen
+                if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+                    await signInWithCustomToken(auth, __initial_auth_token);
+                } else {
+                    await signInAnonymously(auth);
+                }
+                currentUser = auth.currentUser;
+
+                if (currentUser) {
+                    subscribeToFamilyDoc(familyCode);
+                } else {
+                    setSyncStatus(false, 'Offline modus');
+                    renderAll();
+                }
+            } catch (err) {
+                console.error('Firebase init fout:', err);
+                setSyncStatus(false, 'Lokale modus');
+                renderAll();
+            }
+        }
+
+        function subscribeToFamilyDoc(code) {
+            if (!db || !currentUser) return;
+            if (unsubscribeFamily) {
+                unsubscribeFamily();
+            }
+
+            setSyncStatus(false, 'Koppelen...');
+            // RULE 1: Strikt publiek pad voor gedeelde gezinsdata tussen 2 telefoons
+            const familyDocRef = doc(db, 'artifacts', appId, 'public', 'data', 'families', code);
+
+            unsubscribeFamily = onSnapshot(
+                familyDocRef,
+                async (snapshot) => {
+                    isCloudConnected = true;
+                    setSyncStatus(true, 'Live gesynchroniseerd');
+
+                    if (snapshot.exists()) {
+                        const data = snapshot.data();
+                        appState = {
+                            pin: data.pin || '1234',
+                            tasks: Array.isArray(data.tasks) && data.tasks.length > 0 ? data.tasks : JSON.parse(JSON.stringify(DEFAULT_TASKS)),
+                            submissions: Array.isArray(data.submissions) ? data.submissions : [],
+                            history: Array.isArray(data.history) ? data.history : []
+                        };
+                    } else {
+                        // Nieuw gezin aanmaken in Firestore met standaard taken
+                        await saveStateToCloud();
+                    }
+                    renderAll();
+                },
+                (error) => {
+                    console.error('Firestore sync fout:', error);
+                    isCloudConnected = false;
+                    setSyncStatus(false, 'Offline / Lokaal');
+                    renderAll();
+                }
+            );
+        }
+
+        async function saveStateToCloud() {
+            renderAll(); // Direct UI updaten voor snelle respons
+            if (!db || !currentUser) return;
+            try {
+                const familyDocRef = doc(db, 'artifacts', appId, 'public', 'data', 'families', familyCode);
+                await setDoc(familyDocRef, {
+                    pin: appState.pin,
+                    tasks: appState.tasks,
+                    submissions: appState.submissions,
+                    history: appState.history,
+                    updatedAt: Date.now()
+                });
+            } catch (err) {
+                console.error('Opslaan mislukt:', err);
+                showToast('Kon niet opslaan in de cloud, controleer internet.', 'error');
+            }
+        }
+
+        function setSyncStatus(connected, text) {
+            const dot = document.getElementById('syncIndicator');
+            const label = document.getElementById('syncText');
+            dot.className = `w-2 h-2 rounded-full inline-block ${connected ? 'bg-emerald-500 animate-pulse' : 'bg-amber-400'}`;
+            label.textContent = text;
+        }
+
+        function updateFamilyCodeUI() {
+            document.getElementById('headerFamilyCode').textContent = familyCode;
+            document.getElementById('modalCurrentCode').textContent = familyCode;
+        }
+
+        // =========================================================================
+        // 3. PUNTEN, EURO'S & WEEKBONUS BEREKENING
+        // =========================================================================
+        function formatEuro(points) {
+            const euros = (points / 100) * POINTS_PER_EURO_100;
+            return '€ ' + euros.toFixed(2).replace('.', ',');
+        }
+
+        function calculateWeekStats() {
+            const approved = appState.submissions.filter(s => s.status === 'approved');
+            const basePoints = approved.reduce((sum, item) => sum + (Number(item.points) || 0), 0);
+
+            // Bereken voortgang richting de weekbonus (+100 ptn):
+            // Voorwaarde: Alle dagelijkse taken (frequency === 'daily') alle 7 dagen goedgekeurd,
+            // plus alle wekelijkse taken (frequency === 'weekly') het vereiste aantal keer (bijv. 2x kamer opruimen) goedgekeurd.
+            const dailyTasks = appState.tasks.filter(t => t.frequency === 'daily');
+            const weeklyTasks = appState.tasks.filter(t => t.frequency === 'weekly');
+
+            let totalRequiredUnits = (dailyTasks.length * 7) + weeklyTasks.reduce((sum, t) => sum + (t.maxPerWeek || 2), 0);
+            let completedUnits = 0;
+
+            // Tel unieke dagen per dagelijkse taak (max 7)
+            dailyTasks.forEach(task => {
+                const uniqueDays = new Set(
+                    approved.filter(s => s.taskId === task.id).map(s => s.dayIndex)
+                );
+                completedUnits += Math.min(7, uniqueDays.size);
+            });
+
+            // Tel goedgekeurde keren per wekelijkse taak (max maxPerWeek)
+            weeklyTasks.forEach(task => {
+                const maxW = task.maxPerWeek || 2;
+                const count = approved.filter(s => s.taskId === task.id).length;
+                completedUnits += Math.min(maxW, count);
+            });
+
+            const bonusPercentage = totalRequiredUnits > 0
+                ? Math.min(100, Math.round((completedUnits / totalRequiredUnits) * 100))
+                : 0;
+
+            const isBonusEarned = totalRequiredUnits > 0 && completedUnits >= totalRequiredUnits;
+            const bonusPoints = isBonusEarned ? WEEKLY_BONUS_POINTS : 0;
+            const totalPoints = basePoints + bonusPoints;
+
+            return {
+                basePoints,
+                bonusPoints,
+                totalPoints,
+                totalEuro: formatEuro(totalPoints),
+                bonusPercentage,
+                isBonusEarned,
+                completedUnits,
+                totalRequiredUnits
+            };
+        }
+
+        // =========================================================================
+        // 4. CAMERA & AUTOMATISCHE TIMESTAMP WATERMERK (HTML5 CANVAS)
+        // =========================================================================
+        window.triggerCameraForTask = function(taskId) {
+            const task = appState.tasks.find(t => t.id === taskId);
+            if (!task) return;
+
+            // Check of wekelijkse limiet al bereikt is
+            if (task.frequency === 'weekly') {
+                const maxW = task.maxPerWeek || 2;
+                const validCount = appState.submissions.filter(s => s.taskId === taskId && s.status !== 'rejected').length;
+                if (validCount >= maxW) {
+                    showToast(`Deze taak is al ${maxW}x ingezonden deze week!`, 'info');
+                    return;
+                }
+            }
+
+            // Check of dagelijkse taak vandaag al is ingezonden (niet afgekeurd)
+            if (task.frequency === 'daily') {
+                const { dateKey } = getTodayInfo();
+                const alreadyToday = appState.submissions.some(s => s.taskId === taskId && s.dateKey === dateKey && s.status !== 'rejected');
+                if (alreadyToday) {
+                    showToast('Deze taak heb je vandaag al ingezonden!', 'info');
+                    return;
+                }
+            }
+
+            activeCameraTaskId = taskId;
+            const input = document.getElementById('cameraInput');
+            input.value = ''; // Reset zodat dezelfde file-event altijd triggert
+            input.click();
+        };
+
+        window.handlePhotoCaptured = function(event) {
+            const file = event.target.files && event.target.files[0];
+            if (!file || !activeCameraTaskId) return;
+
+            const task = appState.tasks.find(t => t.id === activeCameraTaskId);
+            if (!task) return;
+
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                const img = new Image();
+                img.onload = function() {
+                    // Comprimeer afbeelding naar max 800px breedte (zodat het razendsnel synchroniseert in Firestore < 1MB)
+                    const maxWidth = 800;
+                    const scale = Math.min(1, maxWidth / img.width);
+                    const width = Math.round(img.width * scale);
+                    const height = Math.round(img.height * scale);
+
+                    const canvas = document.createElement('canvas');
+                    canvas.width = width;
+                    canvas.height = height;
+                    const ctx = canvas.getContext('2d');
+
+                    // Teken de foto
+                    ctx.drawImage(img, 0, 0, width, height);
+
+                    // Exacte datum & tijd op dit moment vastleggen
+                    const now = new Date();
+                    const dateStr = now.toLocaleDateString('nl-NL', {
+                        weekday: 'short',
+                        day: '2-digit',
+                        month: '2-digit',
+                        year: 'numeric'
+                    });
+                    const timeStr = now.toLocaleTimeString('nl-NL', {
+                        hour: '2-digit',
+                        minute: '2-digit',
+                        second: '2-digit'
+                    });
+                    const stampText = `${dateStr} • ${timeStr}`;
+
+                    // Teken half-transparante donkere balk onderin voor optimale leesbaarheid
+                    const barHeight = Math.max(54, Math.round(height * 0.11));
+                    ctx.fillStyle = 'rgba(15, 23, 42, 0.78)';
+                    ctx.fillRect(0, height - barHeight, width, barHeight);
+
+                    // Mintgroene accentlijn boven de balk
+                    ctx.fillStyle = '#10B981';
+                    ctx.fillRect(0, height - barHeight, width, 3);
+
+                    // Tekst instellingen voor Timestamp
+                    const fontSizeMain = Math.max(15, Math.round(width * 0.032));
+                    const fontSizeSub = Math.max(12, Math.round(width * 0.025));
+
+                    ctx.fillStyle = '#FFFFFF';
+                    ctx.font = `bold ${fontSizeMain}px Inter, sans-serif`;
+                    ctx.textBaseline = 'middle';
+                    ctx.fillText(`📷 ${stampText}`, 14, height - barHeight * 0.62);
+
+                    ctx.fillStyle = '#A7F3D0';
+                    ctx.font = `600 ${fontSizeSub}px Inter, sans-serif`;
+                    ctx.fillText(`Taak: ${task.title} (+${task.points} ptn)`, 14, height - barHeight * 0.25);
+
+                    // Sla op als gecomprimeerde JPEG (0.72 kwaliteit = ~90KB-150KB)
+                    pendingStampedPhotoDataUrl = canvas.toDataURL('image/jpeg', 0.72);
+
+                    // Toon preview modal
+                    document.getElementById('previewTaskTitle').textContent = task.title;
+                    document.getElementById('previewTaskPoints').textContent = task.points;
+                    document.getElementById('previewCanvasImage').src = pendingStampedPhotoDataUrl;
+                    document.getElementById('photoPreviewModal').classList.remove('hidden');
+                };
+                img.src = e.target.result;
+            };
+            reader.readAsDataURL(file);
+        };
+
+        window.retakePhoto = function() {
+            closePhotoPreviewModal();
+            if (activeCameraTaskId) {
+                triggerCameraForTask(activeCameraTaskId);
+            }
+        };
+
+        window.closePhotoPreviewModal = function() {
+            document.getElementById('photoPreviewModal').classList.add('hidden');
+        };
+
+        window.submitStampedPhoto = async function() {
+            if (!activeCameraTaskId || !pendingStampedPhotoDataUrl) return;
+            const task = appState.tasks.find(t => t.id === activeCameraTaskId);
+            if (!task) return;
+
+            const { now, dateKey, dayIndex } = getTodayInfo();
+            const timestampDisplay = now.toLocaleDateString('nl-NL', { day: '2-digit', month: '2-digit' }) + ' om ' +
+                                     now.toLocaleTimeString('nl-NL', { hour: '2-digit', minute: '2-digit' });
+
+            const newSubmission = {
+                id: 'sub_' + Date.now() + '_' + Math.random().toString(36).substring(2, 6),
+                taskId: task.id,
+                taskTitle: task.title,
+                points: task.points,
+                timestamp: timestampDisplay,
+                dateKey: dateKey,
+                dayIndex: dayIndex,
+                status: 'pending',
+                feedback: '',
+                photoDataUrl: pendingStampedPhotoDataUrl
+            };
+
+            appState.submissions.unshift(newSubmission);
+            pendingStampedPhotoDataUrl = null;
+            activeCameraTaskId = null;
+
+            closePhotoPreviewModal();
+            showToast('Foto ingestuurd! Wacht op goedkeuring.', 'success');
+            await saveStateToCloud();
+        };
+
+        // =========================================================================
+        // 5. OUDER MODUS (PINCODE, BEOORDELEN, TAKEN BEHEREN, WEEK AFSLUITEN)
+        // =========================================================================
+        window.enterPinDigit = function(digit) {
+            if (currentPinInput.length >= 4) return;
+            currentPinInput += digit;
+            updatePinDots();
+
+            if (currentPinInput.length === 4) {
+                setTimeout(() => {
+                    if (currentPinInput === appState.pin) {
+                        isParentUnlocked = true;
+                        currentPinInput = '';
+                        updatePinDots();
+                        renderAll();
+                        showToast('Ouder-modus ontgrendeld', 'success');
+                    } else {
+                        showToast('Onjuiste pincode', 'error');
+                        currentPinInput = '';
+                        updatePinDots();
+                    }
+                }, 150);
+            }
+        };
+
+        window.clearPin = function() {
+            currentPinInput = '';
+            updatePinDots();
+        };
+
+        window.backspacePin = function() {
+            currentPinInput = currentPinInput.slice(0, -1);
+            updatePinDots();
+        };
+
+        function updatePinDots() {
+            const dots = document.getElementById('pinDots').children;
+            for (let i = 0; i < 4; i++) {
+                if (i < currentPinInput.length) {
+                    dots[i].className = 'w-3.5 h-3.5 rounded-full bg-teal-600 border-2 border-teal-600 scale-110 transition-all';
+                } else {
+                    dots[i].className = 'w-3.5 h-3.5 rounded-full border-2 border-slate-300 transition-all';
+                }
+            }
+        }
+
+        window.lockParentMode = function() {
+            isParentUnlocked = false;
+            currentPinInput = '';
+            updatePinDots();
+            renderAll();
+        };
+
+        window.saveNewPin = async function() {
+            const val = document.getElementById('newPinInput').value.trim();
+            if (!/^\d{4}$/.test(val)) {
+                showToast('Pincode moet exact 4 cijfers zijn.', 'error');
+                return;
+            }
+            appState.pin = val;
+            document.getElementById('newPinInput').value = '';
+            showToast('Nieuwe pincode opgeslagen!', 'success');
+            await saveStateToCloud();
+        };
+
+        // Foto inspecteren & goed-/afkeuren
+        window.openInspectModal = function(submissionId) {
+            const sub = appState.submissions.find(s => s.id === submissionId);
+            if (!sub) return;
+            inspectingSubmissionId = submissionId;
+
+            document.getElementById('inspectTaskTitle').textContent = sub.taskTitle;
+            document.getElementById('inspectMeta').textContent = `Ingezonden op ${sub.timestamp} • ${sub.points} punten`;
+            document.getElementById('inspectImage').src = sub.photoDataUrl;
+            document.getElementById('inspectPoints').textContent = sub.points;
+            document.getElementById('rejectReasonInput').value = sub.feedback || '';
+
+            const actionsContainer = document.getElementById('inspectActionsContainer');
+            actionsContainer.classList.remove('hidden');
+
+            document.getElementById('inspectPhotoModal').classList.remove('hidden');
+        };
+
+        window.closeInspectModal = function() {
+            document.getElementById('inspectPhotoModal').classList.add('hidden');
+            inspectingSubmissionId = null;
+        };
+
+        window.decideSubmission = async function(decision) {
+            if (!inspectingSubmissionId) return;
+            const sub = appState.submissions.find(s => s.id === inspectingSubmissionId);
+            if (!sub) return;
+
+            const reason = document.getElementById('rejectReasonInput').value.trim();
+            sub.status = decision;
+            sub.feedback = decision === 'rejected' ? (reason || 'Niet helemaal netjes genoeg, probeer opnieuw.') : '';
+
+            closeInspectModal();
+            showToast(decision === 'approved' ? `Goedgekeurd! +${sub.points} punten` : 'Taak afgekeurd met feedback', decision === 'approved' ? 'success' : 'info');
+            await saveStateToCloud();
+        };
+
+        // Week afsluiten & uitbetalen
+        window.openCloseWeekModal = function() {
+            const pendingCount = appState.submissions.filter(s => s.status === 'pending').length;
+            if (pendingCount > 0) {
+                showToast(`Beoordeel eerst de ${pendingCount} openstaande foto('s).`, 'error');
+                return;
+            }
+            const stats = calculateWeekStats();
+            document.getElementById('confirmCloseEuro').textContent = stats.totalEuro;
+            document.getElementById('confirmClosePoints').textContent = stats.totalPoints;
+            document.getElementById('closeWeekModal').classList.remove('hidden');
+        };
+
+        window.closeCloseWeekModal = function() {
+            document.getElementById('closeWeekModal').classList.add('hidden');
+        };
+
+        window.confirmCloseWeek = async function() {
+            const stats = calculateWeekStats();
+            const { formattedDate } = getTodayInfo();
+
+            const archiveEntry = {
+                id: 'wk_' + Date.now(),
+                closedDate: formattedDate,
+                basePoints: stats.basePoints,
+                bonusPoints: stats.bonusPoints,
+                totalPoints: stats.totalPoints,
+                euroAmount: stats.totalEuro
+            };
+
+            appState.history.unshift(archiveEntry);
+            // Reset inzendingen voor de nieuwe week (foto's worden gewist om opslag schoon te houden)
+            appState.submissions = [];
+
+            closeCloseWeekModal();
+            showToast(`Week afgesloten! Uitbetaling: ${stats.totalEuro}`, 'success');
+            await saveStateToCloud();
+        };
+
+        // Taken beheren in Ouder-modus
+        window.openTaskModal = function(taskId = null) {
+            editingTaskId = taskId;
+            if (taskId) {
+                const task = appState.tasks.find(t => t.id === taskId);
+                if (!task) return;
+                document.getElementById('taskModalTitle').textContent = 'Taak bewerken';
+                document.getElementById('taskNameInput').value = task.title;
+                document.getElementById('taskPointsInput').value = task.points;
+                document.getElementById('taskFreqInput').value = task.frequency;
+                document.getElementById('taskMaxWeekInput').value = task.maxPerWeek || 2;
+                document.getElementById('taskDescInput').value = task.desc || '';
+            } else {
+                document.getElementById('taskModalTitle').textContent = 'Nieuwe taak toevoegen';
+                document.getElementById('taskNameInput').value = '';
+                document.getElementById('taskPointsInput').value = 15;
+                document.getElementById('taskFreqInput').value = 'daily';
+                document.getElementById('taskMaxWeekInput').value = 2;
+                document.getElementById('taskDescInput').value = '';
+            }
+            toggleMaxPerWeekField();
+            document.getElementById('taskModal').classList.remove('hidden');
+        };
+
+        window.closeTaskModal = function() {
+            document.getElementById('taskModal').classList.add('hidden');
+            editingTaskId = null;
+        };
+
+        window.toggleMaxPerWeekField = function() {
+            const freq = document.getElementById('taskFreqInput').value;
+            const container = document.getElementById('maxPerWeekContainer');
+            if (freq === 'weekly') {
+                container.classList.remove('hidden');
+            } else {
+                container.classList.add('hidden');
+            }
+        };
+
+        window.saveTaskForm = async function() {
+            const title = document.getElementById('taskNameInput').value.trim();
+            const points = parseInt(document.getElementById('taskPointsInput').value, 10) || 10;
+            const frequency = document.getElementById('taskFreqInput').value;
+            const maxPerWeek = frequency === 'weekly' ? (parseInt(document.getElementById('taskMaxWeekInput').value, 10) || 2) : 7;
+            const desc = document.getElementById('taskDescInput').value.trim();
+
+            if (!title) {
+                showToast('Vul een taaknaam in.', 'error');
+                return;
+            }
+
+            if (editingTaskId) {
+                const task = appState.tasks.find(t => t.id === editingTaskId);
+                if (task) {
+                    task.title = title;
+                    task.points = points;
+                    task.frequency = frequency;
+                    task.maxPerWeek = maxPerWeek;
+                    task.desc = desc;
+                }
+                showToast('Taak bijgewerkt', 'success');
+            } else {
+                appState.tasks.push({
+                    id: 't_' + Date.now(),
+                    title,
+                    points,
+                    frequency,
+                    maxPerWeek,
+                    desc
+                });
+                showToast('Nieuwe taak toegevoegd', 'success');
+            }
+
+            closeTaskModal();
+            await saveStateToCloud();
+        };
+
+        window.deleteTask = async function(taskId) {
+            if (appState.tasks.length <= 1) {
+                showToast('Er moet minimaal 1 taak overblijven.', 'error');
+                return;
+            }
+            appState.tasks = appState.tasks.filter(t => t.id !== taskId);
+            showToast('Taak verwijderd', 'info');
+            await saveStateToCloud();
+        };
+
+        // =========================================================================
+        // 6. GEZINSCODE KOPPELING & NAVIGATIE
+        // =========================================================================
+        window.openFamilyModal = function() {
+            updateFamilyCodeUI();
+            document.getElementById('joinCodeInput').value = '';
+            document.getElementById('familyModal').classList.remove('hidden');
+        };
+
+        window.closeFamilyModal = function() {
+            document.getElementById('familyModal').classList.add('hidden');
+        };
+
+        window.joinFamilyCode = function() {
+            const input = document.getElementById('joinCodeInput').value.trim().toUpperCase();
+            if (!/^[A-Z0-9]{4}$/.test(input)) {
+                showToast('Voer een geldige code van 4 tekens in.', 'error');
+                return;
+            }
+            familyCode = input;
+            window.location.hash = familyCode;
+            updateFamilyCodeUI();
+            closeFamilyModal();
+            showToast(`Gekoppeld aan gezinscode ${familyCode}`, 'success');
+
+            if (db && currentUser) {
+                subscribeToFamilyDoc(familyCode);
+            }
+        };
+
+        window.copyFamilyCode = function() {
+            const tempInput = document.createElement('input');
+            tempInput.value = familyCode;
+            document.body.appendChild(tempInput);
+            tempInput.select();
+            document.execCommand('copy');
+            document.body.removeChild(tempInput);
+            showToast(`Gezinscode ${familyCode} gekopieerd!`, 'success');
+        };
+
+        window.switchTab = function(tabName) {
+            activeTab = tabName;
+            ['teen', 'week', 'parent'].forEach(t => {
+                const section = document.getElementById(`view-${t}`);
+                const btn = document.getElementById(`nav-${t}`);
+                if (t === tabName) {
+                    section.classList.remove('hidden');
+                    btn.className = 'relative flex flex-col items-center gap-1 py-1 px-4 rounded-2xl text-teal-600 font-bold transition';
+                } else {
+                    section.classList.add('hidden');
+                    btn.className = 'relative flex flex-col items-center gap-1 py-1 px-4 rounded-2xl text-slate-400 hover:text-slate-600 font-medium transition';
+                }
+            });
+            renderAll();
+        };
+
+        // Toast notificatie helper (vervangt alert)
+        function showToast(message, type = 'info') {
+            const container = document.getElementById('toastContainer');
+            const toast = document.createElement('div');
+            const colors = {
+                success: 'bg-emerald-700 text-white',
+                error: 'bg-rose-600 text-white',
+                info: 'bg-slate-800 text-white'
+            };
+            toast.className = `${colors[type] || colors.info} px-4 py-3 rounded-2xl shadow-lg text-xs font-semibold text-center fade-in`;
+            toast.textContent = message;
+            container.appendChild(toast);
+            setTimeout(() => {
+                toast.style.opacity = '0';
+                toast.style.transition = 'opacity 0.25s';
+                setTimeout(() => toast.remove(), 250);
+            }, 2600);
+        }
+
+        // =========================================================================
+        // 7. UI RENDERING
+        // =========================================================================
+        function renderAll() {
+            const stats = calculateWeekStats();
+            const { dateKey, dayIndex, formattedDate } = getTodayInfo();
+
+            // 1. Tiener Saldo & Bonus Balk
+            document.getElementById('teenTotalEuro').textContent = stats.totalEuro;
+            document.getElementById('teenTotalPoints').textContent = stats.totalPoints;
+            document.getElementById('bonusProgressLabel').textContent = `${stats.bonusPercentage}%`;
+            document.getElementById('bonusProgressBar').style.width = `${stats.bonusPercentage}%`;
+            document.getElementById('currentDateLabel').textContent = formattedDate;
+
+            if (stats.isBonusEarned) {
+                document.getElementById('bonusHintText').textContent = '🎉 Weekbonus van +100 punten (€ 4,00) is behaald en opgeteld!';
+            } else {
+                document.getElementById('bonusHintText').textContent = `Voortgang: ${stats.completedUnits} van ${stats.totalRequiredUnits} weekdoelen goedgekeurd.`;
+            }
+
+            // 2. Weekdagen Strip (Ma - Zo)
+            const shortDays = ['Ma', 'Di', 'Wo', 'Do', 'Vr', 'Za', 'Zo'];
+            const dailyTasks = appState.tasks.filter(t => t.frequency === 'daily');
+            const stripEl = document.getElementById('weekDaysStrip');
+            stripEl.innerHTML = shortDays.map((label, idx) => {
+                const isToday = idx === dayIndex;
+                // Check of alle dagelijkse taken op die dag zijn goedgekeurd
+                const allDailyDone = dailyTasks.length > 0 && dailyTasks.every(dt =>
+                    appState.submissions.some(s => s.taskId === dt.id && s.dayIndex === idx && s.status === 'approved')
+                );
+                let boxClass = 'bg-slate-50 text-slate-400 border-slate-100';
+                let iconHtml = `<span class="text-[11px] font-bold">${label}</span>`;
+
+                if (allDailyDone) {
+                    boxClass = 'bg-emerald-500 text-white border-emerald-500 shadow-sm';
+                    iconHtml = `<span class="text-[10px] font-bold block">${label}</span><i class="ph-bold ph-check text-xs"></i>`;
+                } else if (isToday) {
+                    boxClass = 'bg-teal-50 text-teal-700 border-teal-400 ring-2 ring-teal-100';
+                    iconHtml = `<span class="text-[11px] font-extrabold">${label}</span>`;
+                }
+
+                return `<div class="py-2 rounded-xl border flex flex-col items-center justify-center ${boxClass}">${iconHtml}</div>`;
+            }).join('');
+
+            // 3. Tiener Takenlijst
+            const taskListEl = document.getElementById('teenTaskList');
+            taskListEl.innerHTML = appState.tasks.map(task => {
+                // Status bepalen voor deze taak
+                const todaySubs = appState.submissions.filter(s => s.taskId === task.id && s.dateKey === dateKey);
+                const weekValidSubs = appState.submissions.filter(s => s.taskId === task.id && s.status !== 'rejected');
+                const weekApprovedSubs = appState.submissions.filter(s => s.taskId === task.id && s.status === 'approved');
+
+                let badgeHtml = '';
+                let buttonHtml = '';
+                let cardBorder = 'border-slate-100';
+
+                if (task.frequency === 'weekly') {
+                    const maxW = task.maxPerWeek || 2;
+                    const count = weekValidSubs.length;
+                    const approvedCount = weekApprovedSubs.length;
+                    badgeHtml = `<span class="text-[11px] font-bold px-2.5 py-0.5 rounded-full ${approvedCount >= maxW ? 'bg-emerald-100 text-emerald-700' : 'bg-sky-100 text-sky-700'}">${count}/${maxW} deze week</span>`;
+
+                    if (count >= maxW) {
+                        cardBorder = 'border-emerald-200 bg-emerald-50/30';
+                        buttonHtml = `<span class="text-xs font-bold text-emerald-600 flex items-center gap-1 px-3 py-2 bg-emerald-50 rounded-xl"><i class="ph-bold ph-check-circle"></i> Klaar (${maxW}/${maxW})</span>`;
+                    } else {
+                        buttonHtml = `<button onclick="triggerCameraForTask('${task.id}')" class="bg-teal-600 hover:bg-teal-700 active:scale-95 text-white text-xs font-bold px-3.5 py-2.5 rounded-xl shadow-sm transition flex items-center gap-1.5"><i class="ph-bold ph-camera text-base"></i> Foto</button>`;
+                    }
+                } else if (task.frequency === 'daily') {
+                    const latestToday = todaySubs[0];
+                    badgeHtml = `<span class="text-[11px] font-medium text-slate-400">Dagelijks</span>`;
+
+                    if (latestToday && latestToday.status === 'approved') {
+                        cardBorder = 'border-emerald-200 bg-emerald-50/30';
+                        buttonHtml = `<span class="text-xs font-bold text-emerald-600 flex items-center gap-1 px-3 py-2 bg-emerald-50 rounded-xl"><i class="ph-bold ph-check-circle"></i> Goedgekeurd</span>`;
+                    } else if (latestToday && latestToday.status === 'pending') {
+                        cardBorder = 'border-amber-200 bg-amber-50/30';
+                        buttonHtml = `<span class="text-xs font-bold text-amber-600 flex items-center gap-1 px-3 py-2 bg-amber-50 rounded-xl"><i class="ph-bold ph-clock"></i> Controle...</span>`;
+                    } else {
+                        buttonHtml = `<button onclick="triggerCameraForTask('${task.id}')" class="bg-teal-600 hover:bg-teal-700 active:scale-95 text-white text-xs font-bold px-3.5 py-2.5 rounded-xl shadow-sm transition flex items-center gap-1.5"><i class="ph-bold ph-camera text-base"></i> Foto</button>`;
+                    }
+                } else {
+                    // Per beurt (bijv. douche)
+                    const todayCount = todaySubs.filter(s => s.status !== 'rejected').length;
+                    badgeHtml = `<span class="text-[11px] font-medium text-slate-400">Per beurt ${todayCount > 0 ? `(${todayCount}x vandaag)` : ''}</span>`;
+                    buttonHtml = `<button onclick="triggerCameraForTask('${task.id}')" class="bg-teal-600 hover:bg-teal-700 active:scale-95 text-white text-xs font-bold px-3.5 py-2.5 rounded-xl shadow-sm transition flex items-center gap-1.5"><i class="ph-bold ph-camera text-base"></i> Foto</button>`;
+                }
+
+                return `
+                    <div class="bg-white rounded-2xl p-4 shadow-sm border ${cardBorder} flex items-center justify-between gap-3">
+                        <div class="flex-1 min-w-0">
+                            <div class="flex items-center gap-2 flex-wrap mb-1">
+                                <span class="text-xs font-extrabold text-teal-700 bg-teal-50 px-2 py-0.5 rounded-lg">+${task.points} ptn</span>
+                                ${badgeHtml}
+                            </div>
+                            <h3 class="font-bold text-slate-800 text-sm leading-snug">${task.title}</h3>
+                            ${task.desc ? `<p class="text-xs text-slate-500 mt-0.5 truncate">${task.desc}</p>` : ''}
+                        </div>
+                        <div class="shrink-0">
+                            ${buttonHtml}
+                        </div>
+                    </div>
+                `;
+            }).join('');
+
+            // 4. Tiener Recente Inzendingen
+            const teenSubsEl = document.getElementById('teenSubmissionsList');
+            if (appState.submissions.length === 0) {
+                teenSubsEl.innerHTML = `<div class="bg-white/70 rounded-2xl p-5 text-center text-xs text-slate-400 border border-dashed border-slate-200">Nog geen foto's ingestuurd deze week. Maak een foto van een volbrachte taak!</div>`;
+            } else {
+                teenSubsEl.innerHTML = appState.submissions.map(sub => {
+                    let statusBadge = '';
+                    if (sub.status === 'approved') {
+                        statusBadge = `<span class="text-[11px] font-bold text-emerald-700 bg-emerald-100 px-2.5 py-1 rounded-full">Goedgekeurd (+${sub.points})</span>`;
+                    } else if (sub.status === 'rejected') {
+                        statusBadge = `<span class="text-[11px] font-bold text-rose-700 bg-rose-100 px-2.5 py-1 rounded-full">Afgekeurd</span>`;
+                    } else {
+                        statusBadge = `<span class="text-[11px] font-bold text-amber-700 bg-amber-100 px-2.5 py-1 rounded-full">Wacht op ouder</span>`;
+                    }
+
+                    return `
+                        <div class="bg-white rounded-2xl p-3 shadow-sm border border-slate-100 flex items-center gap-3">
+                            <img src="${sub.photoDataUrl}" alt="Foto" class="w-14 h-14 rounded-xl object-cover bg-slate-100 shrink-0 border border-slate-200">
+                            <div class="flex-1 min-w-0">
+                                <h4 class="font-bold text-slate-800 text-xs truncate">${sub.taskTitle}</h4>
+                                <p class="text-[11px] text-slate-400 mt-0.5">${sub.timestamp}</p>
+                                ${sub.status === 'rejected' && sub.feedback ? `<p class="text-[11px] text-rose-600 font-medium mt-1">Opmerking: "${sub.feedback}"</p>` : ''}
+                            </div>
+                            <div class="shrink-0">
+                                ${statusBadge}
+                            </div>
+                        </div>
+                    `;
+                }).join('');
+            }
+
+            // 5. Weekstand Tabblad
+            document.getElementById('summaryBasePoints').textContent = `${stats.basePoints} ptn (${formatEuro(stats.basePoints)})`;
+            document.getElementById('summaryBonusPoints').textContent = `+${stats.bonusPoints} ptn`;
+            document.getElementById('summaryTotalPoints').textContent = `${stats.totalPoints} ptn`;
+            document.getElementById('summaryTotalEuro').textContent = stats.totalEuro;
+
+            const bonusBadge = document.getElementById('summaryBonusBadge');
+            if (stats.isBonusEarned) {
+                bonusBadge.textContent = 'Behaald!';
+                bonusBadge.className = 'text-[10px] px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 font-bold';
+            } else {
+                bonusBadge.textContent = `${stats.bonusPercentage}%`;
+                bonusBadge.className = 'text-[10px] px-2 py-0.5 rounded-full bg-slate-200 text-slate-600 font-semibold';
+            }
+
+            // Historie lijst
+            const historyEl = document.getElementById('historyList');
+            if (appState.history.length === 0) {
+                historyEl.innerHTML = `<div class="bg-white/70 rounded-2xl p-5 text-center text-xs text-slate-400 border border-dashed border-slate-200">Nog geen afgesloten weken.</div>`;
+            } else {
+                historyEl.innerHTML = appState.history.map(h => `
+                    <div class="bg-white rounded-2xl p-4 shadow-sm border border-slate-100 flex items-center justify-between">
+                        <div>
+                            <span class="text-xs font-bold text-slate-800 block">Afgesloten op ${h.closedDate}</span>
+                            <span class="text-[11px] text-slate-500">${h.basePoints} ptn + ${h.bonusPoints} bonus = ${h.totalPoints} ptn</span>
+                        </div>
+                        <span class="text-base font-extrabold text-emerald-600 bg-emerald-50 px-3 py-1.5 rounded-xl">${h.euroAmount}</span>
+                    </div>
+                `).join('');
+            }
+
+            // 6. Ouder Modus & Navigatie Badge
+            const pendingSubs = appState.submissions.filter(s => s.status === 'pending');
+            const reviewedSubs = appState.submissions.filter(s => s.status !== 'pending');
+
+            const navDot = document.getElementById('navPendingDot');
+            if (pendingSubs.length > 0) {
+                navDot.classList.remove('hidden');
+            } else {
+                navDot.classList.add('hidden');
+            }
+
+            if (isParentUnlocked) {
+                document.getElementById('parentLockScreen').classList.add('hidden');
+                document.getElementById('parentDashboard').classList.remove('hidden');
+
+                document.getElementById('pendingCountBadge').textContent = pendingSubs.length;
+                document.getElementById('parentBasePoints').textContent = `${stats.basePoints} ptn`;
+                document.getElementById('parentBonusPoints').textContent = `+${stats.bonusPoints} ptn`;
+                document.getElementById('parentTotalEuro').textContent = stats.totalEuro;
+
+                const pendingListEl = document.getElementById('parentPendingList');
+                if (pendingSubs.length === 0) {
+                    pendingListEl.innerHTML = `<div class="bg-white rounded-2xl p-5 text-center text-xs text-slate-400 border border-slate-100">Geen openstaande foto's om te controleren.</div>`;
+                } else {
+                    pendingListEl.innerHTML = pendingSubs.map(sub => `
+                        <div class="bg-white rounded-3xl overflow-hidden shadow-sm border border-amber-200">
+                            <div onclick="openInspectModal('${sub.id}')" class="relative cursor-pointer group">
+                                <img src="${sub.photoDataUrl}" alt="Bewijsfoto" class="w-full h-52 object-cover bg-slate-900">
+                                <span class="absolute top-3 right-3 bg-black/60 backdrop-blur-sm text-white text-[11px] font-semibold px-2.5 py-1 rounded-full flex items-center gap-1">
+                                    <i class="ph-bold ph-magnifying-glass-plus"></i> Vergroot
+                                </span>
+                            </div>
+                            <div class="p-4">
+                                <div class="flex justify-between items-start mb-3">
+                                    <div>
+                                        <h4 class="font-bold text-slate-800 text-sm">${sub.taskTitle}</h4>
+                                        <p class="text-xs text-slate-500">Ingezonden: ${sub.timestamp}</p>
+                                    </div>
+                                    <span class="bg-teal-50 text-teal-700 font-extrabold text-xs px-2.5 py-1 rounded-lg">+${sub.points} ptn</span>
+                                </div>
+                                <div class="flex gap-2">
+                                    <button onclick="openInspectModal('${sub.id}')" class="flex-1 py-2.5 px-3 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold text-xs transition">
+                                        Afkeuren...
+                                    </button>
+                                    <button onclick="quickApprove('${sub.id}')" class="flex-[1.5] py-2.5 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-sm transition flex items-center justify-center gap-1">
+                                        <i class="ph-bold ph-check"></i> Goedkeuren
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    `).join('');
+                }
+
+                // Taken beheren lijst in Ouder-modus
+                const manageListEl = document.getElementById('parentTaskManageList');
+                manageListEl.innerHTML = appState.tasks.map(t => `
+                    <div class="flex items-center justify-between p-3 bg-slate-50 rounded-xl border border-slate-100">
+                        <div class="min-w-0 pr-2">
+                            <span class="text-xs font-bold text-slate-800 block truncate">${t.title}</span>
+                            <span class="text-[11px] text-slate-500">${t.points} ptn • ${t.frequency === 'daily' ? 'Dagelijks' : t.frequency === 'weekly' ? `Max ${t.maxPerWeek}x/week` : 'Per beurt'}</span>
+                        </div>
+                        <div class="flex items-center gap-1.5 shrink-0">
+                            <button onclick="openTaskModal('${t.id}')" class="p-2 bg-white rounded-lg text-slate-600 hover:text-teal-600 border border-slate-200"><i class="ph-bold ph-pencil-simple"></i></button>
+                            <button onclick="deleteTask('${t.id}')" class="p-2 bg-white rounded-lg text-slate-600 hover:text-rose-600 border border-slate-200"><i class="ph-bold ph-trash"></i></button>
+                        </div>
+                    </div>
+                `).join('');
+
+                // Reeds beoordeelde lijst
+                const reviewedListEl = document.getElementById('parentReviewedList');
+                if (reviewedSubs.length === 0) {
+                    reviewedListEl.innerHTML = `<p class="text-xs text-slate-400 px-1">Nog niets beoordeeld deze week.</p>`;
+                } else {
+                    reviewedListEl.innerHTML = reviewedSubs.map(sub => `
+                        <div onclick="openInspectModal('${sub.id}')" class="bg-white rounded-xl p-2.5 border border-slate-100 flex items-center justify-between cursor-pointer">
+                            <div class="flex items-center gap-2.5 min-w-0">
+                                <img src="${sub.photoDataUrl}" class="w-10 h-10 rounded-lg object-cover shrink-0">
+                                <div class="min-w-0">
+                                    <span class="text-xs font-bold text-slate-800 block truncate">${sub.taskTitle}</span>
+                                    <span class="text-[10px] text-slate-400">${sub.timestamp}</span>
+                                </div>
+                            </div>
+                            <span class="text-[11px] font-bold px-2 py-0.5 rounded-full shrink-0 ${sub.status === 'approved' ? 'bg-emerald-100 text-emerald-700' : 'bg-rose-100 text-rose-700'}">
+                                ${sub.status === 'approved' ? `+${sub.points} ptn` : 'Afgekeurd'}
+                            </span>
+                        </div>
+                    `).join('');
+                }
+            } else {
+                document.getElementById('parentLockScreen').classList.remove('hidden');
+                document.getElementById('parentDashboard').classList.add('hidden');
+            }
+        }
+
+        window.quickApprove = async function(submissionId) {
+            const sub = appState.submissions.find(s => s.id === submissionId);
+            if (!sub) return;
+            sub.status = 'approved';
+            sub.feedback = '';
+            showToast(`Goedgekeurd! +${sub.points} punten bijgeschreven.`, 'success');
+            await saveStateToCloud();
+        };
+
+        // Start de app bij het laden van de pagina
+        window.addEventListener('load', () => {
+            initFirebaseSync();
+        });
+    </script>
+</body>
+</html>
