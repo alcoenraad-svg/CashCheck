@@ -3,10 +3,10 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <title>Taken & Punten</title>
+    <title>CashCheck</title>
     <!-- Tailwind CSS -->
     <script src="https://cdn.tailwindcss.com"></script>
-    <!-- Google Fonts: Inter -->
+    <!-- Google Fonts: Inter -->8
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
     <!-- Phosphor Icons voor strakke moderne iconen -->
     <script src="https://unpkg.com/@phosphor-icons/web"></script>
@@ -48,7 +48,7 @@
                 <i class="ph-bold ph-check-circle text-xl"></i>
             </div>
             <div>
-                <h1 class="font-bold text-slate-800 text-base leading-tight">Taken & Punten</h1>
+                <h1 class="font-bold text-slate-800 text-base leading-tight">CashCheck</h1>
                 <div class="flex items-center gap-1.5 text-xs text-slate-500">
                     <span id="syncIndicator" class="w-2 h-2 rounded-full bg-amber-400 inline-block"></span>
                     <span id="syncText">Verbinden...</span>
@@ -174,7 +174,7 @@
                 <!-- Uitleg weekbonus voorwaarden -->
                 <div class="mt-4 bg-sky-50/80 border border-sky-100 rounded-2xl p-3.5 text-xs text-sky-900 space-y-1">
                     <div class="font-bold flex items-center gap-1.5 text-sky-800">
-                        <i class="ph-fill ph-info text-base"></i> Hoe werkt de +100 punten  weekbonus?
+                        <i class="ph-fill ph-info text-base"></i> Hoe werkt de +100 punten weekbonus?
                     </div>
                     <p id="bonusRequirementText" class="text-sky-700 leading-relaxed">
                         Als alle dagelijkse taken elke dag van de week zijn goedgekeurd én de kamer 2x is opgeruimd, wordt automatisch +100 punten (€ 4,00) bij het weektotaal opgeteld.
@@ -505,15 +505,24 @@
         </div>
     </div>
 
-    <!-- Firebase & Applicatie Logica -->
+    <!-- Firebase Realtime Database & Applicatie Logica -->
     <script type="module">
         import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
-        import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
-        import { getFirestore, doc, setDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+        import { getDatabase, ref, set, onValue } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-database.js";
 
         // =========================================================================
         // 1. CONFIGURATIE & STANDAARD DATA
         // =========================================================================
+        const firebaseConfig = {
+            apiKey: "AIzaSyCRK6zehvgmrGvmlEVfVELkk0Pb6O2poXM",
+            authDomain: "cashcheck-4aa24.firebaseapp.com",
+            databaseURL: "https://cashcheck-4aa24-default-rtdb.europe-west1.firebasedatabase.app",
+            projectId: "cashcheck-4aa24",
+            storageBucket: "cashcheck-4aa24.firebasestorage.app",
+            messagingSenderId: "842891347221",
+            appId: "1:842891347221:web:2191911fabddff81b6551c"
+        };
+
         const POINTS_PER_EURO_100 = 4.00; // € 4,00 per 100 punten (€ 0,04 per punt)
         const WEEKLY_BONUS_POINTS = 100;  // +100 punten bij hele week compleet
 
@@ -529,8 +538,8 @@
         let appState = {
             pin: '1234',
             tasks: JSON.parse(JSON.stringify(DEFAULT_TASKS)),
-            submissions: [], // { id, taskId, taskTitle, points, timestamp, dateKey, dayIndex, status: 'pending'|'approved'|'rejected', feedback, photoDataUrl }
-            history: []      // { id, closedDate, basePoints, bonusPoints, totalPoints, euroAmount }
+            submissions: [],
+            history: []
         };
 
         // UI State
@@ -544,8 +553,6 @@
 
         // Firebase & Sync State
         let db = null;
-        let auth = null;
-        let currentUser = null;
         let unsubscribeFamily = null;
         let isCloudConnected = false;
 
@@ -556,7 +563,6 @@
             const month = String(now.getMonth() + 1).padStart(2, '0');
             const day = String(now.getDate()).padStart(2, '0');
             const dateKey = `${year}-${month}-${day}`;
-            // JS getDay(): 0 = Zo, 1 = Ma ... 6 = Za -> omzetten naar Ma = 0 ... Zo = 6
             const jsDay = now.getDay();
             const dayIndex = jsDay === 0 ? 6 : jsDay - 1;
             const dayNames = ['Maandag', 'Dinsdag', 'Woensdag', 'Donderdag', 'Vrijdag', 'Zaterdag', 'Zondag'];
@@ -569,17 +575,24 @@
             };
         }
 
-        // Genereer of haal 4-letterige gezinscode op (via URL hash of in-memory)
+        // Genereer of haal 4-letterige gezinscode op (via URL hash of localStorage)
         function getInitialFamilyCode() {
             const hash = window.location.hash.replace('#', '').trim().toUpperCase();
             if (/^[A-Z0-9]{4}$/.test(hash)) {
+                localStorage.setItem('cashcheck_family_code', hash);
                 return hash;
+            }
+            const saved = (localStorage.getItem('cashcheck_family_code') || '').trim().toUpperCase();
+            if (/^[A-Z0-9]{4}$/.test(saved)) {
+                window.location.hash = saved;
+                return saved;
             }
             const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
             let code = '';
             for (let i = 0; i < 4; i++) {
                 code += chars.charAt(Math.floor(Math.random() * chars.length));
             }
+            localStorage.setItem('cashcheck_family_code', code);
             window.location.hash = code;
             return code;
         }
@@ -587,38 +600,14 @@
         let familyCode = getInitialFamilyCode();
 
         // =========================================================================
-        // 2. FIREBASE INITIALISATIE & REALTIME SYNCHRONISATIE
+        // 2. FIREBASE REALTIME DATABASE SYNCHRONISATIE
         // =========================================================================
-        const appId = typeof __app_id !== 'undefined' ? __app_id : 'taken-en-punten-app';
-
-        async function initFirebaseSync() {
+        function initFirebaseSync() {
             updateFamilyCodeUI();
             try {
-                if (typeof __firebase_config === 'undefined') {
-                    setSyncStatus(false, 'Lokale modus');
-                    renderAll();
-                    return;
-                }
-
-                const firebaseConfig = JSON.parse(__firebase_config);
                 const app = initializeApp(firebaseConfig);
-                auth = getAuth(app);
-                db = getFirestore(app);
-
-                // RULE 3: Eerst authenticeren en awaiten voordat we Firestore aanroepen
-                if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
-                    await signInWithCustomToken(auth, __initial_auth_token);
-                } else {
-                    await signInAnonymously(auth);
-                }
-                currentUser = auth.currentUser;
-
-                if (currentUser) {
-                    subscribeToFamilyDoc(familyCode);
-                } else {
-                    setSyncStatus(false, 'Offline modus');
-                    renderAll();
-                }
+                db = getDatabase(app);
+                subscribeToFamilyDoc(familyCode);
             } catch (err) {
                 console.error('Firebase init fout:', err);
                 setSyncStatus(false, 'Lokale modus');
@@ -627,23 +616,22 @@
         }
 
         function subscribeToFamilyDoc(code) {
-            if (!db || !currentUser) return;
+            if (!db) return;
             if (unsubscribeFamily) {
                 unsubscribeFamily();
             }
 
             setSyncStatus(false, 'Koppelen...');
-            // RULE 1: Strikt publiek pad voor gedeelde gezinsdata tussen 2 telefoons
-            const familyDocRef = doc(db, 'artifacts', appId, 'public', 'data', 'families', code);
+            const familyRef = ref(db, `families/${code}`);
 
-            unsubscribeFamily = onSnapshot(
-                familyDocRef,
+            unsubscribeFamily = onValue(
+                familyRef,
                 async (snapshot) => {
                     isCloudConnected = true;
                     setSyncStatus(true, 'Live gesynchroniseerd');
 
                     if (snapshot.exists()) {
-                        const data = snapshot.data();
+                        const data = snapshot.val();
                         appState = {
                             pin: data.pin || '1234',
                             tasks: Array.isArray(data.tasks) && data.tasks.length > 0 ? data.tasks : JSON.parse(JSON.stringify(DEFAULT_TASKS)),
@@ -651,26 +639,25 @@
                             history: Array.isArray(data.history) ? data.history : []
                         };
                     } else {
-                        // Nieuw gezin aanmaken in Firestore met standaard taken
                         await saveStateToCloud();
                     }
                     renderAll();
                 },
                 (error) => {
-                    console.error('Firestore sync fout:', error);
+                    console.error('Database sync fout:', error);
                     isCloudConnected = false;
-                    setSyncStatus(false, 'Offline / Lokaal');
+                    setSyncStatus(false, 'Geen toegang (controleer Rules)');
                     renderAll();
                 }
             );
         }
 
         async function saveStateToCloud() {
-            renderAll(); // Direct UI updaten voor snelle respons
-            if (!db || !currentUser) return;
+            renderAll();
+            if (!db) return;
             try {
-                const familyDocRef = doc(db, 'artifacts', appId, 'public', 'data', 'families', familyCode);
-                await setDoc(familyDocRef, {
+                const familyRef = ref(db, `families/${familyCode}`);
+                await set(familyRef, {
                     pin: appState.pin,
                     tasks: appState.tasks,
                     submissions: appState.submissions,
@@ -679,7 +666,7 @@
                 });
             } catch (err) {
                 console.error('Opslaan mislukt:', err);
-                showToast('Kon niet opslaan in de cloud, controleer internet.', 'error');
+                showToast('Kon niet opslaan in de cloud, controleer Firebase Rules.', 'error');
             }
         }
 
@@ -707,16 +694,12 @@
             const approved = appState.submissions.filter(s => s.status === 'approved');
             const basePoints = approved.reduce((sum, item) => sum + (Number(item.points) || 0), 0);
 
-            // Bereken voortgang richting de weekbonus (+100 ptn):
-            // Voorwaarde: Alle dagelijkse taken (frequency === 'daily') alle 7 dagen goedgekeurd,
-            // plus alle wekelijkse taken (frequency === 'weekly') het vereiste aantal keer (bijv. 2x kamer opruimen) goedgekeurd.
             const dailyTasks = appState.tasks.filter(t => t.frequency === 'daily');
             const weeklyTasks = appState.tasks.filter(t => t.frequency === 'weekly');
 
             let totalRequiredUnits = (dailyTasks.length * 7) + weeklyTasks.reduce((sum, t) => sum + (t.maxPerWeek || 2), 0);
             let completedUnits = 0;
 
-            // Tel unieke dagen per dagelijkse taak (max 7)
             dailyTasks.forEach(task => {
                 const uniqueDays = new Set(
                     approved.filter(s => s.taskId === task.id).map(s => s.dayIndex)
@@ -724,7 +707,6 @@
                 completedUnits += Math.min(7, uniqueDays.size);
             });
 
-            // Tel goedgekeurde keren per wekelijkse taak (max maxPerWeek)
             weeklyTasks.forEach(task => {
                 const maxW = task.maxPerWeek || 2;
                 const count = approved.filter(s => s.taskId === task.id).length;
@@ -758,7 +740,6 @@
             const task = appState.tasks.find(t => t.id === taskId);
             if (!task) return;
 
-            // Check of wekelijkse limiet al bereikt is
             if (task.frequency === 'weekly') {
                 const maxW = task.maxPerWeek || 2;
                 const validCount = appState.submissions.filter(s => s.taskId === taskId && s.status !== 'rejected').length;
@@ -768,7 +749,6 @@
                 }
             }
 
-            // Check of dagelijkse taak vandaag al is ingezonden (niet afgekeurd)
             if (task.frequency === 'daily') {
                 const { dateKey } = getTodayInfo();
                 const alreadyToday = appState.submissions.some(s => s.taskId === taskId && s.dateKey === dateKey && s.status !== 'rejected');
@@ -780,7 +760,7 @@
 
             activeCameraTaskId = taskId;
             const input = document.getElementById('cameraInput');
-            input.value = ''; // Reset zodat dezelfde file-event altijd triggert
+            input.value = '';
             input.click();
         };
 
@@ -795,7 +775,6 @@
             reader.onload = function(e) {
                 const img = new Image();
                 img.onload = function() {
-                    // Comprimeer afbeelding naar max 800px breedte (zodat het razendsnel synchroniseert in Firestore < 1MB)
                     const maxWidth = 800;
                     const scale = Math.min(1, maxWidth / img.width);
                     const width = Math.round(img.width * scale);
@@ -806,10 +785,8 @@
                     canvas.height = height;
                     const ctx = canvas.getContext('2d');
 
-                    // Teken de foto
                     ctx.drawImage(img, 0, 0, width, height);
 
-                    // Exacte datum & tijd op dit moment vastleggen
                     const now = new Date();
                     const dateStr = now.toLocaleDateString('nl-NL', {
                         weekday: 'short',
@@ -824,16 +801,13 @@
                     });
                     const stampText = `${dateStr} • ${timeStr}`;
 
-                    // Teken half-transparante donkere balk onderin voor optimale leesbaarheid
                     const barHeight = Math.max(54, Math.round(height * 0.11));
                     ctx.fillStyle = 'rgba(15, 23, 42, 0.78)';
                     ctx.fillRect(0, height - barHeight, width, barHeight);
 
-                    // Mintgroene accentlijn boven de balk
                     ctx.fillStyle = '#10B981';
                     ctx.fillRect(0, height - barHeight, width, 3);
 
-                    // Tekst instellingen voor Timestamp
                     const fontSizeMain = Math.max(15, Math.round(width * 0.032));
                     const fontSizeSub = Math.max(12, Math.round(width * 0.025));
 
@@ -846,10 +820,8 @@
                     ctx.font = `600 ${fontSizeSub}px Inter, sans-serif`;
                     ctx.fillText(`Taak: ${task.title} (+${task.points} ptn)`, 14, height - barHeight * 0.25);
 
-                    // Sla op als gecomprimeerde JPEG (0.72 kwaliteit = ~90KB-150KB)
                     pendingStampedPhotoDataUrl = canvas.toDataURL('image/jpeg', 0.72);
 
-                    // Toon preview modal
                     document.getElementById('previewTaskTitle').textContent = task.title;
                     document.getElementById('previewTaskPoints').textContent = task.points;
                     document.getElementById('previewCanvasImage').src = pendingStampedPhotoDataUrl;
@@ -967,7 +939,6 @@
             await saveStateToCloud();
         };
 
-        // Foto inspecteren & goed-/afkeuren
         window.openInspectModal = function(submissionId) {
             const sub = appState.submissions.find(s => s.id === submissionId);
             if (!sub) return;
@@ -1004,7 +975,6 @@
             await saveStateToCloud();
         };
 
-        // Week afsluiten & uitbetalen
         window.openCloseWeekModal = function() {
             const pendingCount = appState.submissions.filter(s => s.status === 'pending').length;
             if (pendingCount > 0) {
@@ -1035,7 +1005,6 @@
             };
 
             appState.history.unshift(archiveEntry);
-            // Reset inzendingen voor de nieuwe week (foto's worden gewist om opslag schoon te houden)
             appState.submissions = [];
 
             closeCloseWeekModal();
@@ -1043,7 +1012,6 @@
             await saveStateToCloud();
         };
 
-        // Taken beheren in Ouder-modus
         window.openTaskModal = function(taskId = null) {
             editingTaskId = taskId;
             if (taskId) {
@@ -1150,12 +1118,13 @@
                 return;
             }
             familyCode = input;
+            localStorage.setItem('cashcheck_family_code', familyCode);
             window.location.hash = familyCode;
             updateFamilyCodeUI();
             closeFamilyModal();
             showToast(`Gekoppeld aan gezinscode ${familyCode}`, 'success');
 
-            if (db && currentUser) {
+            if (db) {
                 subscribeToFamilyDoc(familyCode);
             }
         };
@@ -1186,7 +1155,6 @@
             renderAll();
         };
 
-        // Toast notificatie helper (vervangt alert)
         function showToast(message, type = 'info') {
             const container = document.getElementById('toastContainer');
             const toast = document.createElement('div');
@@ -1212,7 +1180,6 @@
             const stats = calculateWeekStats();
             const { dateKey, dayIndex, formattedDate } = getTodayInfo();
 
-            // 1. Tiener Saldo & Bonus Balk
             document.getElementById('teenTotalEuro').textContent = stats.totalEuro;
             document.getElementById('teenTotalPoints').textContent = stats.totalPoints;
             document.getElementById('bonusProgressLabel').textContent = `${stats.bonusPercentage}%`;
@@ -1225,13 +1192,11 @@
                 document.getElementById('bonusHintText').textContent = `Voortgang: ${stats.completedUnits} van ${stats.totalRequiredUnits} weekdoelen goedgekeurd.`;
             }
 
-            // 2. Weekdagen Strip (Ma - Zo)
             const shortDays = ['Ma', 'Di', 'Wo', 'Do', 'Vr', 'Za', 'Zo'];
             const dailyTasks = appState.tasks.filter(t => t.frequency === 'daily');
             const stripEl = document.getElementById('weekDaysStrip');
             stripEl.innerHTML = shortDays.map((label, idx) => {
                 const isToday = idx === dayIndex;
-                // Check of alle dagelijkse taken op die dag zijn goedgekeurd
                 const allDailyDone = dailyTasks.length > 0 && dailyTasks.every(dt =>
                     appState.submissions.some(s => s.taskId === dt.id && s.dayIndex === idx && s.status === 'approved')
                 );
@@ -1249,10 +1214,8 @@
                 return `<div class="py-2 rounded-xl border flex flex-col items-center justify-center ${boxClass}">${iconHtml}</div>`;
             }).join('');
 
-            // 3. Tiener Takenlijst
             const taskListEl = document.getElementById('teenTaskList');
             taskListEl.innerHTML = appState.tasks.map(task => {
-                // Status bepalen voor deze taak
                 const todaySubs = appState.submissions.filter(s => s.taskId === task.id && s.dateKey === dateKey);
                 const weekValidSubs = appState.submissions.filter(s => s.taskId === task.id && s.status !== 'rejected');
                 const weekApprovedSubs = appState.submissions.filter(s => s.taskId === task.id && s.status === 'approved');
@@ -1287,7 +1250,6 @@
                         buttonHtml = `<button onclick="triggerCameraForTask('${task.id}')" class="bg-teal-600 hover:bg-teal-700 active:scale-95 text-white text-xs font-bold px-3.5 py-2.5 rounded-xl shadow-sm transition flex items-center gap-1.5"><i class="ph-bold ph-camera text-base"></i> Foto</button>`;
                     }
                 } else {
-                    // Per beurt (bijv. douche)
                     const todayCount = todaySubs.filter(s => s.status !== 'rejected').length;
                     badgeHtml = `<span class="text-[11px] font-medium text-slate-400">Per beurt ${todayCount > 0 ? `(${todayCount}x vandaag)` : ''}</span>`;
                     buttonHtml = `<button onclick="triggerCameraForTask('${task.id}')" class="bg-teal-600 hover:bg-teal-700 active:scale-95 text-white text-xs font-bold px-3.5 py-2.5 rounded-xl shadow-sm transition flex items-center gap-1.5"><i class="ph-bold ph-camera text-base"></i> Foto</button>`;
@@ -1310,7 +1272,6 @@
                 `;
             }).join('');
 
-            // 4. Tiener Recente Inzendingen
             const teenSubsEl = document.getElementById('teenSubmissionsList');
             if (appState.submissions.length === 0) {
                 teenSubsEl.innerHTML = `<div class="bg-white/70 rounded-2xl p-5 text-center text-xs text-slate-400 border border-dashed border-slate-200">Nog geen foto's ingestuurd deze week. Maak een foto van een volbrachte taak!</div>`;
@@ -1341,7 +1302,6 @@
                 }).join('');
             }
 
-            // 5. Weekstand Tabblad
             document.getElementById('summaryBasePoints').textContent = `${stats.basePoints} ptn (${formatEuro(stats.basePoints)})`;
             document.getElementById('summaryBonusPoints').textContent = `+${stats.bonusPoints} ptn`;
             document.getElementById('summaryTotalPoints').textContent = `${stats.totalPoints} ptn`;
@@ -1356,7 +1316,6 @@
                 bonusBadge.className = 'text-[10px] px-2 py-0.5 rounded-full bg-slate-200 text-slate-600 font-semibold';
             }
 
-            // Historie lijst
             const historyEl = document.getElementById('historyList');
             if (appState.history.length === 0) {
                 historyEl.innerHTML = `<div class="bg-white/70 rounded-2xl p-5 text-center text-xs text-slate-400 border border-dashed border-slate-200">Nog geen afgesloten weken.</div>`;
@@ -1372,7 +1331,6 @@
                 `).join('');
             }
 
-            // 6. Ouder Modus & Navigatie Badge
             const pendingSubs = appState.submissions.filter(s => s.status === 'pending');
             const reviewedSubs = appState.submissions.filter(s => s.status !== 'pending');
 
@@ -1425,7 +1383,6 @@
                     `).join('');
                 }
 
-                // Taken beheren lijst in Ouder-modus
                 const manageListEl = document.getElementById('parentTaskManageList');
                 manageListEl.innerHTML = appState.tasks.map(t => `
                     <div class="flex items-center justify-between p-3 bg-slate-50 rounded-xl border border-slate-100">
@@ -1440,7 +1397,6 @@
                     </div>
                 `).join('');
 
-                // Reeds beoordeelde lijst
                 const reviewedListEl = document.getElementById('parentReviewedList');
                 if (reviewedSubs.length === 0) {
                     reviewedListEl.innerHTML = `<p class="text-xs text-slate-400 px-1">Nog niets beoordeeld deze week.</p>`;
@@ -1475,7 +1431,6 @@
             await saveStateToCloud();
         };
 
-        // Start de app bij het laden van de pagina
         window.addEventListener('load', () => {
             initFirebaseSync();
         });
